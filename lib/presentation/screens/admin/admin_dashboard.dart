@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
@@ -68,21 +69,35 @@ class AdminDashboard extends StatelessWidget {
                     children: [
                       Icon(Icons.qr_code, color: cs.onPrimaryContainer),
                       const SizedBox(width: AppSpacing.md),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Game Code',
-                            style: text.labelMedium
-                                ?.withColor(cs.onPrimaryContainer),
-                          ),
-                          SelectableText(
-                            game.code,
-                            style: text.headlineMedium?.bold.withColor(
-                              cs.onPrimaryContainer,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Game Code',
+                              style: text.labelMedium
+                                  ?.withColor(cs.onPrimaryContainer),
                             ),
-                          ),
-                        ],
+                            SelectableText(
+                              game.code,
+                              style: text.headlineMedium?.bold.withColor(
+                                cs.onPrimaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy',
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: game.code));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Code copied to clipboard')),
+                            );
+                          }
+                        },
+                        icon: Icon(Icons.copy, color: cs.onPrimaryContainer),
                       ),
                     ],
                   ),
@@ -100,11 +115,21 @@ class AdminDashboard extends StatelessWidget {
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (context, i) {
                   final p = game!.players[i];
-                  return Chip(
-                    avatar: Text(p.avatarEmoji,
-                        style: const TextStyle(fontSize: 18)),
+                  final isHost = p.id == game.hostId;
+                  return InputChip(
+                    avatar: Text(p.avatarEmoji, style: const TextStyle(fontSize: 18)),
                     label: Text('${p.name} (${p.score})'),
                     backgroundColor: cs.surface,
+                    onDeleted: isHost
+                        ? null
+                        : () async {
+                            await provider.removePlayer(p.id);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Removed ${p.name}')),
+                              );
+                            }
+                          },
                   );
                 },
               ),
@@ -161,40 +186,128 @@ class AdminDashboard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            SingleChildScrollView(scrollDirection: Axis.horizontal,child: Row(
-              children: [
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.calculate, color: Colors.white),
-                  label: const Text('Run Scoring Algorithm'),
-                  onPressed: () async {
-                    await provider.computeFinalScores();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(
-                          const SnackBar(content: Text('Scores computed')));
-                    }
-                  },
+            if (game != null) ...[
+              Row(
+                children: [
+                  Chip(
+                    label: Text('Status: ${game.status.name}'),
+                    backgroundColor: cs.secondaryContainer,
+                    labelStyle: text.labelMedium?.withColor(cs.onSecondaryContainer),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  if (game.status == GameStatus.playing)
+                    Chip(
+                      label: Text('Round ${game.currentRound}/${game.maxRounds}'),
+                      backgroundColor: cs.tertiaryContainer,
+                      labelStyle: text.labelMedium?.withColor(cs.onTertiaryContainer),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (game.status == GameStatus.waiting)
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.play_arrow, color: Colors.white),
+                        label: const Text('Start Game'),
+                        onPressed: () async {
+                          await provider.startGame();
+                        },
+                      ),
+                    if (game.status == GameStatus.playing) ...[
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.skip_next, color: Colors.white),
+                        label: const Text('Advance Round'),
+                        onPressed: () async {
+                          await provider.advanceRound();
+                        },
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.bar_chart),
+                        label: const Text('Live Review'),
+                        onPressed: () => context.push(AppRoutes.review),
+                      ),
+                    ],
+                    if (game.status != GameStatus.finished) ...[
+                      const SizedBox(width: AppSpacing.md),
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.calculate, color: Colors.white),
+                        label: const Text('Compute Scores'),
+                        onPressed: () async {
+                          await provider.computeFinalScores();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Scores computed')),
+                            );
+                          }
+                        },
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Reset Scores'),
+                        onPressed: () async {
+                          await provider.resetScores();
+                        },
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.delete_sweep),
+                        label: const Text('Clear Events'),
+                        onPressed: () async {
+                          await provider.clearEvents();
+                        },
+                      ),
+                    ],
+                    const SizedBox(width: AppSpacing.md),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.flag),
+                      label: const Text('Finish & Results'),
+                      onPressed: () async {
+                        await provider.computeFinalScores();
+                        await provider.finishGame();
+                        if (context.mounted) context.push(AppRoutes.results);
+                      },
+                    ),
+                    if (game.status == GameStatus.finished) ...[
+                      const SizedBox(width: AppSpacing.md),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.replay),
+                        label: const Text('Reopen Lobby'),
+                        onPressed: () async {
+                          await provider.reopenLobby();
+                        },
+                      ),
+                    ],
+                    const SizedBox(width: AppSpacing.md),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete Game'),
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Delete Game?'),
+                            content: const Text('This will permanently delete the game and its events.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
+                            ],
+                          ),
+                        );
+                        if (confirm == true) {
+                          await provider.deleteGame();
+                          if (context.mounted) context.pop();
+                        }
+                      },
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.md),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.bar_chart),
-                  label: const Text('Live Review'),
-                  onPressed: () => context.push(AppRoutes.review),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.flag),
-                  label: const Text('Finish & Results'),
-                  onPressed: () async {
-                    await provider.computeFinalScores();
-                    await provider.finishGame();
-                    if (context.mounted) context.push(AppRoutes.results);
-                  },
-                ),
-              ],
-            ),
-          )
+              ),
+            ],
             ],
         ),
       ),

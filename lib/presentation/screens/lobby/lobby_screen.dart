@@ -238,6 +238,20 @@ class _ActiveGameView extends StatelessWidget {
               },
             ),
           ),
+          if (!provider.isHost) ...[
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              icon: Icon(Icons.logout, color: cs.error),
+              label: const Text('End for me'),
+              onPressed: () async {
+                final ok = await context.read<GameProvider>().endForMe();
+                if (!context.mounted) return;
+                if (ok) {
+                  context.go(AppRoutes.lobby);
+                }
+              },
+            ),
+          ],
           if (provider.isHost && game.status == GameStatus.waiting) ...[
             const SizedBox(height: AppSpacing.lg),
             ElevatedButton.icon(

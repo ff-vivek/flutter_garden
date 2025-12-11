@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_garden/models/game.dart';
 import 'package:flutter_garden/models/player.dart';
 import 'package:flutter_garden/services/game_service.dart';
@@ -110,6 +111,7 @@ class GameProvider extends ChangeNotifier {
       (game) {
         _currentGame = game;
         _isLoading = false;
+        _persistLastGameCode(code);
         notifyListeners();
       },
       onError: (e) {
@@ -119,6 +121,11 @@ class GameProvider extends ChangeNotifier {
         notifyListeners();
       },
     );
+  }
+
+  /// Public method to begin watching an existing game by code
+  void watchGameByCode(String code) {
+    _watchGame(code);
   }
 
   /// Start the game (host only)
@@ -158,11 +165,106 @@ class GameProvider extends ChangeNotifier {
     }
   }
 
+  /// Advance to next round
+  Future<void> advanceRound() async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.advanceRound(_currentGame!.code);
+    } catch (e) {
+      _error = 'Failed to advance round: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// Reset all player scores to zero
+  Future<void> resetScores() async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.resetScores(_currentGame!.code);
+    } catch (e) {
+      _error = 'Failed to reset scores: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// Clear all events under this game
+  Future<void> clearEvents() async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.clearEvents(_currentGame!.code);
+    } catch (e) {
+      _error = 'Failed to clear events: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// Remove a player by id (host cannot be removed)
+  Future<void> removePlayer(String playerId) async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.removePlayer(_currentGame!.code, playerId);
+    } catch (e) {
+      _error = 'Failed to remove player: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// Delete game entirely and leave
+  Future<void> deleteGame() async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.deleteGame(_currentGame!.code);
+      leaveGame();
+    } catch (e) {
+      _error = 'Failed to delete game: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// Reopen lobby, reset round and scores
+  Future<void> reopenLobby() async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.reopenLobby(_currentGame!.code);
+    } catch (e) {
+      _error = 'Failed to reopen lobby: $e';
+      debugPrint(_error);
+      notifyListeners();
+    }
+  }
+
+  /// End the game session for the current participant (self-leave)
+  /// This removes the current player from the game in Firestore and
+  /// clears the local subscription/state.
+  Future<bool> endForMe() async {
+    if (_currentGame == null || _currentPlayerId == null) {
+      _error = 'No active game or player';
+      notifyListeners();
+      return false;
+    }
+    try {
+      await _gameService.removePlayer(_currentGame!.code, _currentPlayerId!);
+      leaveGame();
+      return true;
+    } catch (e) {
+      _error = 'Failed to leave game: $e';
+      debugPrint(_error);
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// Leave the current game
   void leaveGame() {
     _gameSubscription?.cancel();
     _currentGame = null;
     _error = null;
+    _clearLastGameCode();
     notifyListeners();
   }
 
@@ -170,5 +272,24 @@ class GameProvider extends ChangeNotifier {
   void dispose() {
     _gameSubscription?.cancel();
     super.dispose();
+  }
+
+  // --- Local persistence helpers ---
+  Future<void> _persistLastGameCode(String code) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('last_game_code', code);
+    } catch (e) {
+      debugPrint('Failed to persist last_game_code: $e');
+    }
+  }
+
+  Future<void> _clearLastGameCode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('last_game_code');
+    } catch (e) {
+      debugPrint('Failed to clear last_game_code: $e');
+    }
   }
 }
