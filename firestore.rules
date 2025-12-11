@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Flutter Garden Games collection - anonymous users can participate
+    match /flutter_garden_games/{gameCode} {
+      // Any authenticated user (including anonymous) can read game data
+      allow read: if request.auth != null;
+      
+      // Any authenticated user can create a new game
+      allow create: if request.auth != null;
+      
+      // Any authenticated user can update game state (join, start, finish, update scores)
+      allow update: if request.auth != null;
+      
+      // Prevent deletion to preserve game history
+      allow delete: if false;
+      
+      // Events subcollection for tracking tree planting actions
+      match /flutter_garden_events/{eventId} {
+        // Any authenticated user can read events
+        allow read: if request.auth != null;
+        
+        // Any authenticated user can create events (plant trees)
+        allow create: if request.auth != null;
+        
+        // Prevent updates and deletes to preserve event integrity
+        allow update, delete: if false;
+      }
+    }
+  }
+}
