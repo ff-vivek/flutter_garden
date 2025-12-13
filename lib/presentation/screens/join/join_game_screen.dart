@@ -39,6 +39,11 @@ class _ScannerPageState extends State<ScannerPage> {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Scan Game Code'),
       ),
       body: Column(

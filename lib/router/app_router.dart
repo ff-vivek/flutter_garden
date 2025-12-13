@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 // Screens
+import 'package:flutter_garden/presentation/screens/home/splash_screen.dart';
 import 'package:flutter_garden/presentation/screens/home/quote_screen.dart';
 import 'package:flutter_garden/presentation/screens/join/join_game_screen.dart';
 import 'package:flutter_garden/presentation/screens/trees/trees_screen.dart';
@@ -14,8 +15,13 @@ import 'package:flutter_garden/router/app_routes.dart';
 
 class AppRouter {
   static final GoRouter router = GoRouter(
-    initialLocation: AppRoutes.home,
+    initialLocation: AppRoutes.splash,
     routes: [
+      GoRoute(
+        path: AppRoutes.splash,
+        name: 'splash',
+        pageBuilder: (context, state) => const NoTransitionPage(child: SplashPage()),
+      ),
       GoRoute(
         path: AppRoutes.home,
         name: 'home',

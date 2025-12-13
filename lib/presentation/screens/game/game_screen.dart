@@ -20,9 +20,25 @@ class GameScreen extends StatelessWidget {
     final game = provider.currentGame;
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    if (provider.error != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(provider.error!)));
+        }
+      });
+    }
     if (game == null) {
       return Scaffold(
-        appBar: AppBar(centerTitle: true, title: const Text('Game')),
+        appBar: AppBar(
+          centerTitle: true,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => context.pop(),
+          ),
+          title: const Text('Game'),
+        ),
         body: const Center(child: Text('No active game')),
       );
     }
@@ -33,6 +49,11 @@ class GameScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Garden Playfield'),
         actions: [
           IconButton(

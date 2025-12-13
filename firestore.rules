@@ -2,28 +2,41 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Flutter Garden Games collection - anonymous users can participate
+    // Flutter Garden Games collection - tighten permissions
     match /flutter_garden_games/{gameCode} {
-      // Any authenticated user (including anonymous) can read game data
-      allow read: if request.auth != null;
-      
-      // Any authenticated user can create a new game
-      allow create: if request.auth != null;
-      
-      // Any authenticated user can update game state (join, start, finish, update scores)
-      allow update: if request.auth != null;
-      
-      // Prevent deletion to preserve game history
-      allow delete: if false;
-      
+      // Anyone can read game and leaderboard data
+      allow read: if true;
+
+      // Only authenticated host can create a game
+      allow create: if request.auth != null
+                    && request.resource.data.hostId == request.auth.uid;
+
+      // Updates:
+      // - Host can update any game fields
+      // - Players can only modify the players array to join/leave themselves
+      allow update: if request.auth != null && (
+          // Host updates
+          resource.data.hostId == request.auth.uid
+          || (
+            // Players can only change players list and updatedAt
+            request.resource.data.diff(resource.data).changedKeys().hasOnly(['players', 'updatedAt'])
+            && request.resource.data.players is list
+            && request.resource.data.players.where(p => p.id == request.auth.uid).size() >= 1
+          )
+        );
+
+      // Only host can delete game
+      allow delete: if request.auth != null && resource.data.hostId == request.auth.uid;
+
       // Events subcollection for tracking tree planting actions
       match /flutter_garden_events/{eventId} {
-        // Any authenticated user can read events
-        allow read: if request.auth != null;
-        
-        // Any authenticated user can create events (plant trees)
-        allow create: if request.auth != null;
-        
+        // Anyone can read events to render the garden and live scores
+        allow read: if true;
+
+        // Only the authenticated player can create their own event
+        allow create: if request.auth != null
+                      && request.resource.data.playerId == request.auth.uid;
+
         // Prevent updates and deletes to preserve event integrity
         allow update, delete: if false;
       }

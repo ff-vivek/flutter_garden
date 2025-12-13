@@ -14,6 +14,11 @@ class TreesPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Flutter Trees'),
       ),
       body: ListView(

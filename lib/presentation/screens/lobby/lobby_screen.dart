@@ -19,11 +19,21 @@ class GameLobbyPage extends StatefulWidget {
 
 class _GameLobbyPageState extends State<GameLobbyPage> {
   final _playerNameController = TextEditingController(text: 'Player');
+  final _codeController = TextEditingController();
   bool _hasJoined = false;
+  GameStatus? _lastStatus;
 
   @override
   void initState() {
     super.initState();
+    // Load last used player name
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final name = await context.read<GameProvider>().loadLastPlayerName();
+      if (!mounted) return;
+      if (name != null && name.trim().isNotEmpty) {
+        _playerNameController.text = name;
+      }
+    });
     // Auto-join if code provided
     if (widget.gameCode != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -37,7 +47,14 @@ class _GameLobbyPageState extends State<GameLobbyPage> {
     final provider = context.read<GameProvider>();
     final playerId = FirebaseAuth.instance.currentUser?.uid 
         ?? DateTime.now().millisecondsSinceEpoch.toString();
-    provider.setPlayerInfo(playerId, _playerNameController.text);
+    final name = _playerNameController.text.trim();
+    if (name.isEmpty || name.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid name (min 2 chars).')),
+      );
+      return;
+    }
+    provider.setPlayerInfo(playerId, name);
     
     if (widget.gameCode != null) {
       provider.joinGame(widget.gameCode!);
@@ -49,7 +66,14 @@ class _GameLobbyPageState extends State<GameLobbyPage> {
     final provider = context.read<GameProvider>();
     final playerId = FirebaseAuth.instance.currentUser?.uid 
         ?? DateTime.now().millisecondsSinceEpoch.toString();
-    provider.setPlayerInfo(playerId, _playerNameController.text);
+    final name = _playerNameController.text.trim();
+    if (name.isEmpty || name.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid name (min 2 chars).')),
+      );
+      return;
+    }
+    provider.setPlayerInfo(playerId, name);
     provider.createGame();
   }
 
@@ -64,10 +88,25 @@ class _GameLobbyPageState extends State<GameLobbyPage> {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => context.pop(),
+        ),
         title: const Text('Game Lobby'),
       ),
       body: Consumer<GameProvider>(
         builder: (context, provider, _) {
+          // Error snackbar
+          if (provider.error != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(provider.error!)),
+              );
+            });
+          }
+
           if (provider.isLoading) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -79,12 +118,52 @@ class _GameLobbyPageState extends State<GameLobbyPage> {
           if (provider.currentGame == null) {
             return _JoinOrCreateView(
               nameController: _playerNameController,
+              codeController: _codeController,
               onJoin: _joinGame,
               onCreate: _createGame,
+              onJoinByCode: () async {
+                final code = _codeController.text.trim();
+                final name = _playerNameController.text.trim();
+                if (name.isEmpty || name.length < 2) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please enter a valid name (min 2 chars).')),
+                  );
+                  return;
+                }
+                if (code.isEmpty || code.length < 4) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Enter a valid join code.')),
+                  );
+                  return;
+                }
+                final provider = context.read<GameProvider>();
+                final playerId = FirebaseAuth.instance.currentUser?.uid 
+                    ?? DateTime.now().millisecondsSinceEpoch.toString();
+                provider.setPlayerInfo(playerId, name);
+                await provider.joinGame(code.toUpperCase());
+              },
+              isLoading: provider.isLoading,
             );
           }
 
-          return _ActiveGameView(game: provider.currentGame!);
+          // Auto-navigation based on status changes
+          final game = provider.currentGame!;
+          final currentStatus = game.status;
+          if (_lastStatus != currentStatus) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (_lastStatus != null) {
+                if (currentStatus == GameStatus.playing) {
+                  context.push(AppRoutes.game);
+                } else if (currentStatus == GameStatus.finished) {
+                  context.push(AppRoutes.results);
+                }
+              }
+              _lastStatus = currentStatus;
+            });
+          }
+
+          return _ActiveGameView(game: game);
         },
       ),
     );
@@ -94,12 +173,18 @@ class _GameLobbyPageState extends State<GameLobbyPage> {
 class _JoinOrCreateView extends StatelessWidget {
   const _JoinOrCreateView({
     required this.nameController,
+    required this.codeController,
     required this.onJoin,
     required this.onCreate,
+    required this.onJoinByCode,
+    required this.isLoading,
   });
   final TextEditingController nameController;
+  final TextEditingController codeController;
   final VoidCallback onJoin;
   final VoidCallback onCreate;
+  final VoidCallback onJoinByCode;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -118,11 +203,41 @@ class _JoinOrCreateView extends StatelessWidget {
               border: OutlineInputBorder(),
             ),
           ),
+          const SizedBox(height: AppSpacing.lg),
+          Text('Join by code', style: text.titleMedium?.semiBold),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: codeController,
+            decoration: const InputDecoration(
+              hintText: 'e.g. 4F7K2X',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.tag),
+            ),
+            textCapitalization: TextCapitalization.characters,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.login),
+                  label: const Text('Join by Code'),
+                  onPressed: onJoinByCode,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              IconButton(
+                tooltip: 'Clear',
+                onPressed: () => codeController.clear(),
+                icon: const Icon(Icons.clear),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.xl),
           ElevatedButton.icon(
             icon: const Icon(Icons.add, color: Colors.white),
             label: const Text('Create New Game'),
-            onPressed: onCreate,
+            onPressed: isLoading ? null : onCreate,
           ),
         ],
       ),
@@ -254,6 +369,22 @@ class _ActiveGameView extends StatelessWidget {
           ],
           if (provider.isHost && game.status == GameStatus.waiting) ...[
             const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                Text('Max Rounds: ', style: text.titleMedium),
+                const SizedBox(width: AppSpacing.sm),
+                DropdownButton<int>(
+                  value: game.maxRounds,
+                  items: const [1,2,3,4,5,6,7,8,9,10]
+                      .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) context.read<GameProvider>().updateMaxRounds(v);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
             ElevatedButton.icon(
               icon: const Icon(Icons.play_arrow, color: Colors.white),
               label: const Text('Start Game'),

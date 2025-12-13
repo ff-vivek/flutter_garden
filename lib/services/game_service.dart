@@ -13,24 +13,41 @@ class GameService {
   /// Create a new game with a unique code
   Future<Game> createGame(String hostId, String hostName) async {
     try {
-      // Generate a simple 6-digit game code
-      final code = _generateGameCode();
-      
-      final host = Player(
-        id: hostId,
-        name: hostName,
-        avatarEmoji: '🌳',
-      );
+      // Generate a collision-resistant short code and retry on conflict
+      const maxAttempts = 8;
+      String? createdCode;
+      Game? createdGame;
+      for (var i = 0; i < maxAttempts; i++) {
+        final code = _generateGameCode();
 
-      final game = Game(
-        code: code,
-        hostId: hostId,
-        players: [host],
-      );
+        final existing = await _firestore.collection(_gamesCollection).doc(code).get();
+        if (existing.exists) {
+          debugPrint('Generated code conflict: $code, retrying...');
+          continue;
+        }
 
-      await _firestore.collection(_gamesCollection).doc(code).set(game.toJson());
-      debugPrint('Created game with code: $code');
-      return game;
+        final host = Player(
+          id: hostId,
+          name: hostName,
+          avatarEmoji: '🌳',
+        );
+
+        final game = Game(
+          code: code,
+          hostId: hostId,
+          players: [host],
+        );
+
+        await _firestore.collection(_gamesCollection).doc(code).set(game.toJson());
+        createdCode = code;
+        createdGame = game;
+        break;
+      }
+      if (createdCode == null || createdGame == null) {
+        throw Exception('Failed to generate unique game code');
+      }
+      debugPrint('Created game with code: $createdCode');
+      return createdGame;
     } catch (e) {
       debugPrint('Error creating game: $e');
       rethrow;
@@ -384,15 +401,41 @@ class GameService {
     }
   }
 
-  /// Generate a random 6-digit game code
+  /// Generate a short, human-friendly, collision-resistant code (6 chars)
+  /// Excludes ambiguous chars and vowels to avoid unintended words.
   String _generateGameCode() {
-    final now = DateTime.now();
-    return (now.millisecondsSinceEpoch % 1000000).toString().padLeft(6, '0');
+    const alphabet = '23456789BCDFGHJKMNPQRSTVWXYZ';
+    final now = DateTime.now().microsecondsSinceEpoch;
+    var hash = now ^ (now >> 7) ^ (now << 3);
+    final codeUnits = <int>[];
+    for (var i = 0; i < 6; i++) {
+      // Web-safe 32-bit xorshift mix (avoids non-JS-representable 64-bit constants)
+      hash ^= (hash << 13);
+      hash ^= (hash >> 17);
+      hash ^= (hash << 5);
+      final idx = (hash.abs() % alphabet.length).toInt();
+      codeUnits.add(alphabet.codeUnitAt(idx));
+    }
+    return String.fromCharCodes(codeUnits);
   }
 
   /// Get random emoji for player avatar
   String _getRandomEmoji() {
     const emojis = ['🌱', '🌳', '🌲', '🍃', '🌿', '🎋', '🎄', '🌴'];
     return emojis[DateTime.now().millisecond % emojis.length];
+  }
+
+  /// Update the maximum number of rounds for a game (host only)
+  Future<void> updateMaxRounds(String code, int maxRounds) async {
+    try {
+      await _firestore.collection(_gamesCollection).doc(code).update({
+        'maxRounds': maxRounds,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Updated maxRounds to $maxRounds for $code');
+    } catch (e) {
+      debugPrint('Error updating maxRounds: $e');
+      rethrow;
+    }
   }
 }
