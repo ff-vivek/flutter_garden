@@ -156,6 +156,138 @@ class GameService {
     }
   }
 
+  /// Advance to next round; if beyond maxRounds, finish the game
+  Future<void> advanceRound(String code) async {
+    try {
+      final ref = _firestore.collection(_gamesCollection).doc(code);
+      final snap = await ref.get();
+      if (!snap.exists) return;
+      final game = Game.fromJson(snap.data()!);
+      final nextRound = game.currentRound + 1;
+      if (nextRound > game.maxRounds) {
+        await finishGame(code);
+        return;
+      }
+      await ref.update({
+        'currentRound': nextRound,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Game $code advanced to round $nextRound');
+    } catch (e) {
+      debugPrint('Error advancing round: $e');
+      rethrow;
+    }
+  }
+
+  /// Reset all player scores to zero
+  Future<void> resetScores(String code) async {
+    try {
+      final ref = _firestore.collection(_gamesCollection).doc(code);
+      final snap = await ref.get();
+      if (!snap.exists) return;
+      final game = Game.fromJson(snap.data()!);
+      final updatedPlayers = game.players.map((p) => p.copyWith(score: 0)).toList();
+      await ref.update({
+        'players': updatedPlayers.map((p) => p.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Scores reset for game $code');
+    } catch (e) {
+      debugPrint('Error resetting scores: $e');
+      rethrow;
+    }
+  }
+
+  /// Remove all events under a game
+  Future<void> clearEvents(String code) async {
+    try {
+      final query = await _firestore
+          .collection(_gamesCollection)
+          .doc(code)
+          .collection(_eventsSubcollection)
+          .get();
+      if (query.docs.isEmpty) return;
+      final batch = _firestore.batch();
+      for (final d in query.docs) {
+        batch.delete(d.reference);
+      }
+      await batch.commit();
+      await _firestore.collection(_gamesCollection).doc(code).update({
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Cleared events for game $code');
+    } catch (e) {
+      debugPrint('Error clearing events: $e');
+      rethrow;
+    }
+  }
+
+  /// Remove a player from the game (cannot remove host)
+  Future<void> removePlayer(String code, String playerId) async {
+    try {
+      final ref = _firestore.collection(_gamesCollection).doc(code);
+      final snap = await ref.get();
+      if (!snap.exists) return;
+      final game = Game.fromJson(snap.data()!);
+      if (game.hostId == playerId) {
+        throw Exception('Cannot remove the host');
+      }
+      final updatedPlayers = game.players.where((p) => p.id != playerId).toList();
+      await ref.update({
+        'players': updatedPlayers.map((p) => p.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Removed player $playerId from game $code');
+    } catch (e) {
+      debugPrint('Error removing player: $e');
+      rethrow;
+    }
+  }
+
+  /// Delete the entire game and its events
+  Future<void> deleteGame(String code) async {
+    try {
+      // Delete events first
+      final eventsRef = _firestore
+          .collection(_gamesCollection)
+          .doc(code)
+          .collection(_eventsSubcollection);
+      final events = await eventsRef.get();
+      final batch = _firestore.batch();
+      for (final d in events.docs) {
+        batch.delete(d.reference);
+      }
+      await batch.commit();
+
+      await _firestore.collection(_gamesCollection).doc(code).delete();
+      debugPrint('Deleted game $code');
+    } catch (e) {
+      debugPrint('Error deleting game: $e');
+      rethrow;
+    }
+  }
+
+  /// Reopen lobby: set status to waiting, reset round and scores, keep players
+  Future<void> reopenLobby(String code) async {
+    try {
+      final ref = _firestore.collection(_gamesCollection).doc(code);
+      final snap = await ref.get();
+      if (!snap.exists) return;
+      final game = Game.fromJson(snap.data()!);
+      final resetPlayers = game.players.map((p) => p.copyWith(score: 0)).toList();
+      await ref.update({
+        'status': GameStatus.waiting.name,
+        'currentRound': 0,
+        'players': resetPlayers.map((p) => p.toJson()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      debugPrint('Reopened lobby for game $code');
+    } catch (e) {
+      debugPrint('Error reopening lobby: $e');
+      rethrow;
+    }
+  }
+
   /// Add a tree planting event for a player (logged under games/{code}/events)
   Future<void> addTreeEvent({
     required String code,
