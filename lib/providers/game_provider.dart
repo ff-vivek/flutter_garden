@@ -29,6 +29,18 @@ class GameProvider extends ChangeNotifier {
   void setPlayerInfo(String playerId, String playerName) {
     _currentPlayerId = playerId;
     _currentPlayerName = playerName;
+    _persistLastPlayerName(playerName);
+  }
+
+  /// Load last used player name from local storage
+  Future<String?> loadLastPlayerName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('last_player_name');
+    } catch (e) {
+      debugPrint('Failed to load last_player_name: $e');
+      return null;
+    }
   }
 
   /// Create a new game
@@ -290,6 +302,27 @@ class GameProvider extends ChangeNotifier {
       await prefs.remove('last_game_code');
     } catch (e) {
       debugPrint('Failed to clear last_game_code: $e');
+    }
+  }
+
+  Future<void> _persistLastPlayerName(String name) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('last_player_name', name);
+    } catch (e) {
+      debugPrint('Failed to persist last_player_name: $e');
+    }
+  }
+
+  /// Update max rounds (host only)
+  Future<void> updateMaxRounds(int maxRounds) async {
+    if (_currentGame == null || !isHost) return;
+    try {
+      await _gameService.updateMaxRounds(_currentGame!.code, maxRounds);
+    } catch (e) {
+      _error = 'Failed to update rounds: $e';
+      debugPrint(_error);
+      notifyListeners();
     }
   }
 }

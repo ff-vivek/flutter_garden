@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:flutter_garden/theme.dart';
 import 'package:flutter_garden/providers/game_provider.dart';
@@ -28,6 +29,18 @@ class AdminDashboard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (provider.error != null)
+              Builder(
+                builder: (context) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(provider.error!)));
+                    }
+                  });
+                  return const SizedBox(height: 0);
+                },
+              ),
             if (game == null) ...[
               Card(
                 child: Padding(
@@ -65,39 +78,107 @@ class AdminDashboard extends StatelessWidget {
                 color: cs.primaryContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.qr_code, color: cs.onPrimaryContainer),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Game Code',
-                              style: text.labelMedium
-                                  ?.withColor(cs.onPrimaryContainer),
+                      Row(
+                        children: [
+                          Icon(Icons.qr_code, color: cs.onPrimaryContainer),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Game Code',
+                                  style: text.labelMedium
+                                      ?.withColor(cs.onPrimaryContainer),
+                                ),
+                                SelectableText(
+                                  game.code,
+                                  style: text.headlineMedium?.bold.withColor(
+                                    cs.onPrimaryContainer,
+                                  ),
+                                ),
+                              ],
                             ),
-                            SelectableText(
-                              game.code,
-                              style: text.headlineMedium?.bold.withColor(
-                                cs.onPrimaryContainer,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                          IconButton(
+                            tooltip: 'Copy',
+                            onPressed: () async {
+                              await Clipboard.setData(ClipboardData(text: game.code));
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Code copied to clipboard')),
+                                );
+                              }
+                            },
+                            icon: Icon(Icons.copy, color: cs.onPrimaryContainer),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Copy',
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: game.code));
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Code copied to clipboard')),
-                            );
-                          }
+                      const SizedBox(height: AppSpacing.md),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final base = Uri.base;
+                          final link = Uri(
+                            scheme: base.scheme,
+                            host: base.host,
+                            port: base.hasPort ? base.port : null,
+                            path: AppRoutes.lobby,
+                            queryParameters: {'code': game.code},
+                          ).toString();
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              QrImageView(
+                                data: link,
+                                backgroundColor: Colors.white,
+                                size: 120,
+                              ),
+                              const SizedBox(width: AppSpacing.lg),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Share & Onboard',
+                                        style: text.titleMedium?.semiBold
+                                            ?.withColor(cs.onPrimaryContainer)),
+                                    const SizedBox(height: AppSpacing.xs),
+                                    SelectableText(
+                                      link,
+                                      style: text.bodyMedium?.withColor(
+                                          cs.onPrimaryContainer),
+                                    ),
+                                    const SizedBox(height: AppSpacing.sm),
+                                    Wrap(
+                                      spacing: AppSpacing.sm,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          icon: const Icon(Icons.link),
+                                          label: const Text('Copy join link'),
+                                          onPressed: () async {
+                                            await Clipboard.setData(ClipboardData(text: link));
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(content: Text('Join link copied')),
+                                              );
+                                            }
+                                          },
+                                        ),
+                                        OutlinedButton.icon(
+                                          icon: const Icon(Icons.qr_code_2),
+                                          label: const Text('Open lobby'),
+                                          onPressed: () => context.push('${AppRoutes.lobby}?code=${Uri.encodeComponent(game.code)}'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
                         },
-                        icon: Icon(Icons.copy, color: cs.onPrimaryContainer),
                       ),
                     ],
                   ),
@@ -204,6 +285,24 @@ class AdminDashboard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
+              if (provider.isHost && game.status == GameStatus.waiting) ...[
+                Row(
+                  children: [
+                    Text('Max Rounds: ', style: text.titleMedium),
+                    const SizedBox(width: AppSpacing.sm),
+                    DropdownButton<int>(
+                      value: game.maxRounds,
+                      items: const [1,2,3,4,5,6,7,8,9,10]
+                          .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) context.read<GameProvider>().updateMaxRounds(v);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
