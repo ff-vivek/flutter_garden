@@ -51,7 +51,8 @@ class _HomePageState extends State<HomePage> {
                   runSpacing: AppSpacing.md,
                   children: [
                     ElevatedButton.icon(
-                      icon: const Icon(Icons.qr_code_scanner, color: Colors.white),
+                      icon: const Icon(Icons.qr_code_scanner,
+                          color: Colors.white),
                       label: const Text('Scan Game Code'),
                       onPressed: () => context.push(AppRoutes.scan),
                     ),
@@ -76,6 +77,18 @@ class _HomePageState extends State<HomePage> {
                         label: const Text('Game'),
                         onPressed: () => context.push(AppRoutes.game),
                       ),
+         
+                    OutlinedButton.icon(
+                      icon: Icon(Icons.speed, color: cs.primary),
+                      label: const Text('Performance Demo'),
+                      onPressed: () => context.push(AppRoutes.performanceDemo),
+                    ),
+                    OutlinedButton.icon(
+                      icon:
+                          Icon(Icons.local_fire_department, color: Colors.red),
+                      label: const Text('🔥 Heavy Render Demo'),
+                      onPressed: () => context.push(AppRoutes.heavyRenderDemo),
+                    ),
                   ],
                 );
                 }),
@@ -130,4 +143,3 @@ class _QuoteCard extends StatelessWidget {
     );
   }
 }
-

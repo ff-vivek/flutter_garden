@@ -8,4 +8,6 @@ class AppRoutes {
   static const String admin = '/admin';
   static const String review = '/review';
   static const String results = '/results';
+  static const String performanceDemo = '/performance-demo';
+  static const String heavyRenderDemo = '/heavy-render-demo';
 }
